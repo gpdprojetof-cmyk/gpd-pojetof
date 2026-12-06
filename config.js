@@ -2,7 +2,7 @@
 // GPD - PROJETO F | CONFIGURAÇÃO E UTILITÁRIOS GLOBAIS
 // ============================================================================
 const SUPABASE_URL = 'https://tprpbziznxgikiehkozg.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_secret_spVsxIO-omOvhYAt2JDLSg_0NOS9457';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRwcnBieml6bnhnaWtpZWhrb3pnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NzEyNjQsImV4cCI6MjExMjE0NzI2NH0.jP-sIvz_FsyJoAJPjKq15y0RZtFwnknWz2KIO1OfuME';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
