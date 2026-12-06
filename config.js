@@ -314,7 +314,7 @@ async function iniciarApp(mostrarBoasVindas = false) {
 
     await Promise.all([carregarCatalogo(), carregarEstoqueAtivo()]);
 
-    if (APP.user.perfil === 'CAMPO') {
+    if (APP.user.perfil === 'GESTAO') {
         document.getElementById('view-campo').classList.remove('hidden');
         document.getElementById('view-gestao').classList.add('hidden');
         await carregarPainelCampo();
