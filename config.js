@@ -211,7 +211,7 @@ async function fazerLogin(e) {
         await iniciarApp();
     } catch (err) {
         console.error(err);
-        showToast(`Erro: ${err.message || JSON.stringify(err)}`, 'error');
+        showToast(`Erro Supabase: ${err.message || 'Falha na conexão'}`, 'error');
     } finally {
         btn.disabled = false;
         btn.textContent = 'Entrar no Sistema';
