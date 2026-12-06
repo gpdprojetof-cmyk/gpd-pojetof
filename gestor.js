@@ -164,7 +164,6 @@ async function exportarCarregamentoMassivo() {
         return;
     }
 
-    // Colunas idênticas à Planilha1 do carregamento_massivo_06_12.xlsx
     const rows = materiais.map(m => {
         const n = nodeMap[m.node_id];
         return {
