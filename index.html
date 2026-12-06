@@ -384,24 +384,37 @@
             <!-- Corpo Rolável -->
             <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
 
-                <!-- SUB-ABA MATERIAIS (LISTA PRÉ-CARREGADA) -->
+                <!-- SUB-ABA MATERIAIS (LISTA PRÉ-CARREGADA + LISTA SUSPENSA) -->
                 <div id="det-conteudo-materiais" class="space-y-3">
-                    <!-- Barra de busca e botão salvar -->
-                    <div id="barra-materiais-acoes" class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
-                            <input id="mat-filtro-lista" type="text" oninput="renderizarTabelaMateriais()"
-                                placeholder="Filtrar por Cód. SAP ou nome do material..."
-                                class="flex-1 min-w-[180px] px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500" />
-                            <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none px-2">
-                                <input id="mat-apenas-marcados" type="checkbox" onchange="renderizarTabelaMateriais()"
-                                    class="w-4 h-4 rounded text-indigo-600" />
-                                Apenas marcados (<span id="mat-contador-marcados">0</span>)
+                    <div id="barra-materiais-acoes" class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2.5">
+                        <!-- Lista Suspensa para acesso rápido -->
+                        <div id="box-select-rapido" class="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                            <label for="mat-select-rapido" class="text-xs font-bold text-slate-700 whitespace-nowrap">
+                                Selecionar Item:
                             </label>
+                            <select id="mat-select-rapido" onchange="selecionarMaterialDropdown(this.value)"
+                                class="flex-1 px-3 py-2 border border-indigo-300 rounded-lg text-sm bg-white text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500">
+                                <option value="">-- Escolha um material (Cód. SAP - Descrição) --</option>
+                            </select>
                         </div>
-                        <button id="btn-salvar-materiais" type="button" onclick="salvarMateriaisLote()"
-                            class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow transition">
-                            Salvar Materiais Selecionados
-                        </button>
+
+                        <!-- Filtro de texto + Apenas marcados + Salvar -->
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200">
+                            <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+                                <input id="mat-filtro-lista" type="text" oninput="renderizarTabelaMateriais()"
+                                    placeholder="Ou filtre digitando SAP / nome..."
+                                    class="flex-1 min-w-[180px] px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-indigo-500" />
+                                <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none px-1">
+                                    <input id="mat-apenas-marcados" type="checkbox" onchange="renderizarTabelaMateriais()"
+                                        class="w-4 h-4 rounded text-indigo-600" />
+                                    Apenas marcados (<span id="mat-contador-marcados">0</span>)
+                                </label>
+                            </div>
+                            <button id="btn-salvar-materiais" type="button" onclick="salvarMateriaisLote()"
+                                class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow transition">
+                                Salvar Materiais Selecionados
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Tabela pré-carregada -->
