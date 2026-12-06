@@ -183,8 +183,9 @@ async function abrirDetalhesNode(nodeId) {
     if (filtroInput) filtroInput.value = '';
     if (apenasMarcados) apenasMarcados.checked = !NODE_PODE_EDITAR;
 
-    // Mostra/oculta botão salvar e formulário de registros conforme permissão
+    // Mostra/oculta controles conforme permissão
     document.getElementById('btn-salvar-materiais').classList.toggle('hidden', !NODE_PODE_EDITAR);
+    document.getElementById('box-select-rapido')?.classList.toggle('hidden', !NODE_PODE_EDITAR);
     document.getElementById('form-add-registro').classList.toggle('hidden', !NODE_PODE_EDITAR);
 
     // Rodapé com botões de conclusão / reabertura
@@ -223,7 +224,7 @@ function trocarAbaDetalhes(aba) {
 }
 
 // ============================================================================
-// MATERIAIS PRÉ-CARREGADOS (CHECKBOX + QUANTIDADE EM LOTE)
+// MATERIAIS PRÉ-CARREGADOS + LISTA SUSPENSA (CHECKBOX + QUANTIDADE EM LOTE)
 // ============================================================================
 async function carregarMateriaisDoNode(nodeId) {
     const { data, error } = await sb
@@ -255,6 +256,7 @@ async function carregarMateriaisDoNode(nodeId) {
     });
 
     atualizarContadorMarcados();
+    popularDropdownMateriais();
     renderizarTabelaMateriais();
 }
 
@@ -264,10 +266,50 @@ function atualizarContadorMarcados() {
     if (el) el.textContent = total;
 }
 
+function popularDropdownMateriais() {
+    const sel = document.getElementById('mat-select-rapido');
+    if (!sel) return;
+
+    const itens = Object.values(MATERIAIS_STATE)
+        .sort((a, b) => a.material.localeCompare(b.material));
+
+    sel.innerHTML = `<option value="">-- Escolha um material (Cód. SAP - Descrição) --</option>` +
+        itens.map(m => {
+            const check = m.marcado ? '✓ ' : '';
+            return `<option value="${m.cod_sap}">${check}${m.cod_sap} - ${m.material}</option>`;
+        }).join('');
+}
+
+function selecionarMaterialDropdown(codSap) {
+    if (!codSap || !MATERIAIS_STATE[codSap]) return;
+
+    MATERIAIS_STATE[codSap].marcado = true;
+
+    const filtro = document.getElementById('mat-filtro-lista');
+    if (filtro) filtro.value = '';
+
+    atualizarContadorMarcados();
+    popularDropdownMateriais();
+    renderizarTabelaMateriais();
+
+    const sel = document.getElementById('mat-select-rapido');
+    if (sel) sel.value = '';
+
+    setTimeout(() => {
+        const row = document.getElementById(`row-mat-${codSap}`);
+        if (row) {
+            row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const inputConsumo = row.querySelector('input[type="number"]');
+            if (inputConsumo) inputConsumo.focus();
+        }
+    }, 50);
+}
+
 function onToggleMaterial(codSap, checked) {
     if (!MATERIAIS_STATE[codSap]) return;
     MATERIAIS_STATE[codSap].marcado = checked;
     atualizarContadorMarcados();
+    popularDropdownMateriais();
 
     const row = document.getElementById(`row-mat-${codSap}`);
     if (row) {
@@ -279,7 +321,6 @@ function onChangeCampoMaterial(codSap, campo, valor) {
     if (!MATERIAIS_STATE[codSap]) return;
     MATERIAIS_STATE[codSap][campo] = valor;
 
-    // Se digitou consumo ou descarte, marca o checkbox automaticamente
     if ((campo === 'qtd_consumo' || campo === 'qtd_descarte') && valor.trim() !== '' && !MATERIAIS_STATE[codSap].marcado) {
         MATERIAIS_STATE[codSap].marcado = true;
         const chk = document.getElementById(`chk-mat-${codSap}`);
@@ -287,6 +328,7 @@ function onChangeCampoMaterial(codSap, campo, valor) {
         const row = document.getElementById(`row-mat-${codSap}`);
         if (row) row.classList.add('bg-indigo-50/70');
         atualizarContadorMarcados();
+        popularDropdownMateriais();
     }
 }
 
@@ -304,7 +346,6 @@ function renderizarTabelaMateriais() {
             }
             return true;
         })
-        // Mostra marcados primeiro para facilitar conferência
         .sort((a, b) => Number(b.marcado) - Number(a.marcado) || a.material.localeCompare(b.material));
 
     if (!lista.length) {
@@ -358,7 +399,6 @@ async function salvarMateriaisLote() {
     btn.textContent = 'Salvando...';
 
     try {
-        // Substitui os materiais do NODE pelos selecionados atuais
         const { error: delErr } = await sb
             .from('node_materiais')
             .delete()
