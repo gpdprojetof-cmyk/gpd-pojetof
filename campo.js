@@ -1,6 +1,8 @@
 // ============================================================================
 // GPD - PROJETO F | MODO CAMPO + DETALHES COMPARTILHADOS DE NODE
 // ============================================================================
+let MATERIAIS_STATE = {};
+let NODE_PODE_EDITAR = false;
 
 function fecharModal(id) {
     document.getElementById(id).classList.add('hidden');
@@ -157,14 +159,14 @@ async function salvarNode(e) {
 }
 
 // ============================================================================
-// DETALHES DO NODE (MATERIAIS + REGISTROS + CONCLUSÃO)
+// DETALHES DO NODE (MATERIAIS PRÉ-CARREGADOS + REGISTROS + CONCLUSÃO)
 // ============================================================================
 async function abrirDetalhesNode(nodeId) {
     APP.nodeAtualId = nodeId;
     const node = APP.nodes.find(x => x.id === nodeId);
     if (!node) return;
 
-    const podeEditar = APP.user.perfil === 'GESTAO' || node.status === 'EM_ANDAMENTO';
+    NODE_PODE_EDITAR = APP.user.perfil === 'GESTAO' || node.status === 'EM_ANDAMENTO';
 
     document.getElementById('det-titulo').textContent = `NODE ${node.node}`;
     document.getElementById('det-subtitulo').textContent =
@@ -175,9 +177,15 @@ async function abrirDetalhesNode(nodeId) {
         ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">CONCLUÍDA</span>`
         : `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">EM ANDAMENTO</span>`;
 
-    // Mostra/oculta formulários conforme permissão
-    document.getElementById('form-add-material').classList.toggle('hidden', !podeEditar);
-    document.getElementById('form-add-registro').classList.toggle('hidden', !podeEditar);
+    // Limpa filtros da lista de materiais
+    const filtroInput = document.getElementById('mat-filtro-lista');
+    const apenasMarcados = document.getElementById('mat-apenas-marcados');
+    if (filtroInput) filtroInput.value = '';
+    if (apenasMarcados) apenasMarcados.checked = !NODE_PODE_EDITAR;
+
+    // Mostra/oculta botão salvar e formulário de registros conforme permissão
+    document.getElementById('btn-salvar-materiais').classList.toggle('hidden', !NODE_PODE_EDITAR);
+    document.getElementById('form-add-registro').classList.toggle('hidden', !NODE_PODE_EDITAR);
 
     // Rodapé com botões de conclusão / reabertura
     const footer = document.getElementById('det-footer');
@@ -194,7 +202,7 @@ async function abrirDetalhesNode(nodeId) {
     document.getElementById('modal-detalhes').classList.remove('hidden');
 
     await Promise.all([
-        carregarMateriaisDoNode(nodeId, podeEditar),
+        carregarMateriaisDoNode(nodeId),
         carregarRegistrosDoNode(nodeId)
     ]);
 }
@@ -214,102 +222,183 @@ function trocarAbaDetalhes(aba) {
         : 'px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800';
 }
 
-async function carregarMateriaisDoNode(nodeId, podeEditar) {
+// ============================================================================
+// MATERIAIS PRÉ-CARREGADOS (CHECKBOX + QUANTIDADE EM LOTE)
+// ============================================================================
+async function carregarMateriaisDoNode(nodeId) {
     const { data, error } = await sb
         .from('node_materiais')
         .select('*')
-        .eq('node_id', nodeId)
-        .order('criado_em', { ascending: false });
+        .eq('node_id', nodeId);
 
-    const tbody = document.getElementById('det-tbody-materiais');
-    if (error || !data?.length) {
-        tbody.innerHTML = `<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">Nenhum material lançado neste NODE.</td></tr>`;
+    if (error) {
+        showToast('Erro ao carregar materiais do NODE.', 'error');
         return;
     }
 
-    tbody.innerHTML = data.map(item => `
-        <tr class="hover:bg-slate-50">
-            <td class="px-3 py-2 font-mono font-semibold">${item.cod_sap}</td>
-            <td class="px-3 py-2">${item.material}</td>
-            <td class="px-3 py-2">${item.local_descarga}</td>
-            <td class="px-3 py-2 text-right font-bold text-slate-900">${item.qtd_consumo}</td>
-            <td class="px-3 py-2 text-right text-slate-600">${item.qtd_descarte ?? '-'}</td>
-            <td class="px-3 py-2 text-right">
-                ${podeEditar ? `<button onclick="removerMaterialNode('${item.id}', '${item.cod_sap}')" class="text-red-600 hover:underline font-semibold">Remover</button>` : '-'}
+    const salvosMap = {};
+    (data || []).forEach(item => {
+        salvosMap[item.cod_sap] = item;
+    });
+
+    MATERIAIS_STATE = {};
+    APP.catalogo.forEach(cat => {
+        const salvo = salvosMap[cat.cod_sap];
+        MATERIAIS_STATE[cat.cod_sap] = {
+            cod_sap: cat.cod_sap,
+            material: cat.material,
+            marcado: Boolean(salvo),
+            local_descarga: salvo?.local_descarga || cat.local_descarga || '618414',
+            qtd_consumo: salvo ? String(salvo.qtd_consumo) : '',
+            qtd_descarte: (salvo && salvo.qtd_descarte !== null && salvo.qtd_descarte !== undefined) ? String(salvo.qtd_descarte) : ''
+        };
+    });
+
+    atualizarContadorMarcados();
+    renderizarTabelaMateriais();
+}
+
+function atualizarContadorMarcados() {
+    const total = Object.values(MATERIAIS_STATE).filter(m => m.marcado).length;
+    const el = document.getElementById('mat-contador-marcados');
+    if (el) el.textContent = total;
+}
+
+function onToggleMaterial(codSap, checked) {
+    if (!MATERIAIS_STATE[codSap]) return;
+    MATERIAIS_STATE[codSap].marcado = checked;
+    atualizarContadorMarcados();
+
+    const row = document.getElementById(`row-mat-${codSap}`);
+    if (row) {
+        row.classList.toggle('bg-indigo-50/70', checked);
+    }
+}
+
+function onChangeCampoMaterial(codSap, campo, valor) {
+    if (!MATERIAIS_STATE[codSap]) return;
+    MATERIAIS_STATE[codSap][campo] = valor;
+
+    // Se digitou consumo ou descarte, marca o checkbox automaticamente
+    if ((campo === 'qtd_consumo' || campo === 'qtd_descarte') && valor.trim() !== '' && !MATERIAIS_STATE[codSap].marcado) {
+        MATERIAIS_STATE[codSap].marcado = true;
+        const chk = document.getElementById(`chk-mat-${codSap}`);
+        if (chk) chk.checked = true;
+        const row = document.getElementById(`row-mat-${codSap}`);
+        if (row) row.classList.add('bg-indigo-50/70');
+        atualizarContadorMarcados();
+    }
+}
+
+function renderizarTabelaMateriais() {
+    const busca = (document.getElementById('mat-filtro-lista')?.value || '').toUpperCase().trim();
+    const apenasMarcados = document.getElementById('mat-apenas-marcados')?.checked || false;
+    const tbody = document.getElementById('det-tbody-materiais');
+
+    const lista = Object.values(MATERIAIS_STATE)
+        .filter(item => {
+            if (apenasMarcados && !item.marcado) return false;
+            if (busca) {
+                const texto = `${item.cod_sap} ${item.material}`.toUpperCase();
+                if (!texto.includes(busca)) return false;
+            }
+            return true;
+        })
+        // Mostra marcados primeiro para facilitar conferência
+        .sort((a, b) => Number(b.marcado) - Number(a.marcado) || a.material.localeCompare(b.material));
+
+    if (!lista.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">Nenhum material encontrado com este filtro.</td></tr>`;
+        return;
+    }
+
+    const dis = NODE_PODE_EDITAR ? '' : 'disabled';
+
+    tbody.innerHTML = lista.map(item => `
+        <tr id="row-mat-${item.cod_sap}" class="hover:bg-slate-50 ${item.marcado ? 'bg-indigo-50/70' : ''}">
+            <td class="px-3 py-2 text-center">
+                <input id="chk-mat-${item.cod_sap}" type="checkbox" ${item.marcado ? 'checked' : ''} ${dis}
+                    onchange="onToggleMaterial('${item.cod_sap}', this.checked)"
+                    class="w-4 h-4 rounded text-indigo-600 cursor-pointer" />
+            </td>
+            <td class="px-3 py-2 font-mono font-semibold text-slate-800 whitespace-nowrap">${item.cod_sap}</td>
+            <td class="px-3 py-2 text-slate-800">${item.material}</td>
+            <td class="px-3 py-1.5">
+                <input type="text" value="${item.local_descarga}" ${dis}
+                    oninput="onChangeCampoMaterial('${item.cod_sap}', 'local_descarga', this.value)"
+                    class="w-20 px-2 py-1 border border-slate-300 rounded text-xs bg-white disabled:bg-slate-100" />
+            </td>
+            <td class="px-3 py-1.5">
+                <input type="number" step="any" min="0" placeholder="0" value="${item.qtd_consumo}" ${dis}
+                    oninput="onChangeCampoMaterial('${item.cod_sap}', 'qtd_consumo', this.value)"
+                    class="w-24 px-2 py-1 border border-slate-300 rounded text-xs bg-white font-semibold disabled:bg-slate-100" />
+            </td>
+            <td class="px-3 py-1.5">
+                <input type="number" step="any" min="0" placeholder="Opcional" value="${item.qtd_descarte}" ${dis}
+                    oninput="onChangeCampoMaterial('${item.cod_sap}', 'qtd_descarte', this.value)"
+                    class="w-24 px-2 py-1 border border-slate-300 rounded text-xs bg-white disabled:bg-slate-100" />
             </td>
         </tr>
     `).join('');
 }
 
-async function adicionarMaterialNode(e) {
-    e.preventDefault();
-    const buscaVal = document.getElementById('mat-busca').value.trim();
-    const codSapExtraido = buscaVal.split(' - ')[0].trim();
-    const itemCat = APP.catalogo.find(m => m.cod_sap === codSapExtraido || m.material.toUpperCase() === buscaVal.toUpperCase());
+async function salvarMateriaisLote() {
+    if (!NODE_PODE_EDITAR) return;
 
-    if (!itemCat) {
-        showToast('Selecione um material válido da lista SAP.', 'warn');
-        return;
+    const selecionados = Object.values(MATERIAIS_STATE).filter(m => m.marcado);
+    for (const item of selecionados) {
+        if (item.qtd_consumo === '' || isNaN(parseFloat(item.qtd_consumo)) || parseFloat(item.qtd_consumo) < 0) {
+            showToast(`Informe uma Qtd. Consumo válida para o SAP ${item.cod_sap}.`, 'warn');
+            return;
+        }
     }
 
-    const descarga = document.getElementById('mat-descarga').value.trim() || itemCat.local_descarga || '618414';
-    const consumo = parseFloat(document.getElementById('mat-consumo').value);
-    const descarteRaw = document.getElementById('mat-descarte').value.trim();
-    const descarte = descarteRaw === '' ? null : parseFloat(descarteRaw);
+    const btn = document.getElementById('btn-salvar-materiais');
+    btn.disabled = true;
+    btn.textContent = 'Salvando...';
 
-    const node = APP.nodes.find(x => x.id === APP.nodeAtualId);
+    try {
+        // Substitui os materiais do NODE pelos selecionados atuais
+        const { error: delErr } = await sb
+            .from('node_materiais')
+            .delete()
+            .eq('node_id', APP.nodeAtualId);
 
-    const payload = {
-        node_id: APP.nodeAtualId,
-        cod_sap: itemCat.cod_sap,
-        material: itemCat.material,
-        local_descarga: descarga,
-        qtd_consumo: consumo,
-        qtd_descarte: descarte,
-        lancado_por: APP.user.nome
-    };
+        if (delErr) throw delErr;
 
-    const { error } = await sb.from('node_materiais').insert([payload]);
-    if (error) {
-        console.error(error);
-        showToast('Erro ao adicionar material.', 'error');
-        return;
+        const payload = selecionados.map(item => ({
+            node_id: APP.nodeAtualId,
+            cod_sap: item.cod_sap,
+            material: item.material,
+            local_descarga: item.local_descarga.trim() || '618414',
+            qtd_consumo: parseFloat(item.qtd_consumo),
+            qtd_descarte: item.qtd_descarte.trim() === '' ? null : parseFloat(item.qtd_descarte),
+            lancado_por: APP.user.nome
+        }));
+
+        if (payload.length > 0) {
+            const { error: insErr } = await sb.from('node_materiais').insert(payload);
+            if (insErr) throw insErr;
+        }
+
+        const node = APP.nodes.find(x => x.id === APP.nodeAtualId);
+        await registrarAuditoria({
+            nodeId: APP.nodeAtualId,
+            nodeCodigo: node?.node || '',
+            acao: 'MATERIAL_ADD',
+            resumo: `Lista de materiais atualizada: ${payload.length} item(ns) salvo(s) no NODE ${node?.node || ''}.`,
+            depois: payload
+        });
+
+        showToast(`${payload.length} material(is) salvo(s) com sucesso!`);
+        await carregarMateriaisDoNode(APP.nodeAtualId);
+    } catch (err) {
+        console.error(err);
+        showToast('Erro ao salvar materiais.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Salvar Materiais Selecionados';
     }
-
-    await registrarAuditoria({
-        nodeId: APP.nodeAtualId,
-        nodeCodigo: node?.node || '',
-        acao: 'MATERIAL_ADD',
-        resumo: `Adicionado SAP ${itemCat.cod_sap} (${itemCat.material}) | Consumo: ${consumo}${descarte !== null ? ` | Descarte: ${descarte}` : ''}`,
-        depois: payload
-    });
-
-    document.getElementById('mat-busca').value = '';
-    document.getElementById('mat-consumo').value = '';
-    document.getElementById('mat-descarte').value = '';
-    showToast('Material lançado!');
-    await carregarMateriaisDoNode(APP.nodeAtualId, true);
-}
-
-async function removerMaterialNode(itemId, codSap) {
-    if (!confirm(`Remover o material SAP ${codSap}?`)) return;
-    const node = APP.nodes.find(x => x.id === APP.nodeAtualId);
-
-    const { error } = await sb.from('node_materiais').delete().eq('id', itemId);
-    if (error) {
-        showToast('Erro ao remover material.', 'error');
-        return;
-    }
-
-    await registrarAuditoria({
-        nodeId: APP.nodeAtualId,
-        nodeCodigo: node?.node || '',
-        acao: 'MATERIAL_DEL',
-        resumo: `Removido material SAP ${codSap} do NODE ${node?.node || ''}.`
-    });
-
-    showToast('Material removido.');
-    await carregarMateriaisDoNode(APP.nodeAtualId, true);
 }
 
 // ============================================================================
