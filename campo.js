@@ -1,5 +1,5 @@
 // ============================================================================
-// GPD - PROJETO F | MODO CAMPO + DETALHES COMPARTILHADOS DE NODE
+// GPD - PROJETO F | MODO CAMPO + DETALHES COMPARTILHADOS DE NODE OU SAR (v2)
 // ============================================================================
 let MATERIAIS_STATE = {};
 let NODE_PODE_EDITAR = false;
@@ -15,7 +15,7 @@ async function carregarPainelCampo() {
         .order('aberto_em', { ascending: false });
 
     if (error) {
-        showToast('Erro ao carregar NODES.', 'error');
+        showToast('Erro ao carregar atividades.', 'error');
         return;
     }
     APP.nodes = data || [];
@@ -31,14 +31,14 @@ function renderizarListaCampo() {
     const filtrados = APP.nodes.filter(n => {
         if (status !== 'TODOS' && n.status !== status) return false;
         if (busca) {
-            const texto = `${n.node} ${n.lider_equipe} ${n.epo} ${n.cidade} ${n.projeto}`.toUpperCase();
+            const texto = `${n.node} ${n.lider_equipe} ${n.epo} ${n.cidade} ${n.projeto} ${n.fiscal_nome}`.toUpperCase();
             if (!texto.includes(busca)) return false;
         }
         return true;
     });
 
     if (!filtrados.length) {
-        container.innerHTML = `<div class="col-span-full bg-white p-8 rounded-xl text-center text-slate-400 text-sm">Nenhum NODE encontrado.</div>`;
+        container.innerHTML = `<div class="col-span-full bg-white p-8 rounded-xl text-center text-slate-400 text-sm">Nenhum NODE OU SAR encontrado.</div>`;
         return;
     }
 
@@ -74,9 +74,6 @@ function renderizarListaCampo() {
     }).join('');
 }
 
-// ============================================================================
-// ABRIR / EDITAR CABEÇALHO DO NODE
-// ============================================================================
 function abrirModalNode(nodeId = null) {
     const titulo = document.getElementById('modal-node-titulo');
     document.getElementById('node-edit-id').value = nodeId || '';
@@ -84,21 +81,20 @@ function abrirModalNode(nodeId = null) {
     if (nodeId) {
         const n = APP.nodes.find(x => x.id === nodeId);
         if (!n) return;
-        titulo.textContent = `Editar NODE: ${n.node}`;
+        titulo.textContent = `Editar NODE OU SAR: ${n.node}`;
         document.getElementById('node-codigo').value = n.node;
         document.getElementById('node-projeto').value = n.projeto;
         document.getElementById('node-cidade').value = n.cidade;
         document.getElementById('node-lider').value = n.lider_equipe;
         document.getElementById('node-epo').value = n.epo;
     } else {
-        titulo.textContent = APP.user.perfil === 'GESTAO' ? 'Incluir NODE (Gestão)' : 'Abrir Novo NODE';
+        titulo.textContent = APP.user.perfil === 'CAMPO' ? 'Abrir NODE OU SAR' : 'Incluir NODE OU SAR (Gestão)';
         document.getElementById('node-codigo').value = '';
         document.getElementById('node-projeto').value = 'PROJETO F';
         document.getElementById('node-cidade').value = 'RIO DE JANEIRO';
         document.getElementById('node-lider').value = '';
         document.getElementById('node-epo').value = 'PROCISA';
     }
-
     document.getElementById('modal-node').classList.remove('hidden');
 }
 
@@ -119,81 +115,62 @@ async function salvarNode(e) {
             const antes = APP.nodes.find(x => x.id === editId);
             const { error } = await sb.from('nodes').update(payload).eq('id', editId);
             if (error) throw error;
-
             await registrarAuditoria({
-                nodeId: editId,
-                nodeCodigo: payload.node,
-                acao: 'EDICAO_GESTAO',
-                resumo: `Cabeçalho do NODE ${payload.node} editado.`,
-                antes,
-                depois: payload
+                nodeId: editId, nodeCodigo: payload.node, acao: 'EDICAO_GESTAO',
+                resumo: `Cabeçalho de ${payload.node} editado.`, antes, depois: payload
             });
-            showToast('NODE atualizado com sucesso!');
+            showToast('Registro atualizado!');
         } else {
-            const novo = {
-                ...payload,
-                status: 'EM_ANDAMENTO',
-                fiscal_id: APP.user.id,
-                fiscal_nome: APP.user.nome
-            };
+            const novo = { ...payload, status: 'EM_ANDAMENTO', fiscal_id: APP.user.id, fiscal_nome: APP.user.nome };
             const { data, error } = await sb.from('nodes').insert([novo]).select().single();
             if (error) throw error;
-
             await registrarAuditoria({
-                nodeId: data.id,
-                nodeCodigo: data.node,
-                acao: APP.user.perfil === 'GESTAO' ? 'INCLUSAO_GESTAO' : 'ABERTURA',
-                resumo: `Atividade aberta para o NODE ${data.node} (${data.projeto} - ${data.cidade}).`,
-                depois: data
+                nodeId: data.id, nodeCodigo: data.node,
+                acao: APP.user.perfil === 'CAMPO' ? 'ABERTURA' : 'INCLUSAO_GESTAO',
+                resumo: `Atividade aberta para ${data.node} (${data.projeto} - ${data.cidade}).`, depois: data
             });
-            showToast(`NODE ${data.node} aberto com sucesso!`);
+            showToast(`${data.node} aberto com sucesso!`);
         }
 
         fecharModal('modal-node');
-        if (APP.user.perfil === 'GESTAO') await carregarPainelGestao();
+        if (APP.user.perfil !== 'CAMPO' && APP.modoAtualOperador === 'GESTAO') await carregarPainelGestao();
         else await carregarPainelCampo();
     } catch (err) {
         console.error(err);
-        showToast('Erro ao salvar NODE.', 'error');
+        showToast('Erro ao salvar.', 'error');
     }
 }
 
-// ============================================================================
-// DETALHES DO NODE (MATERIAIS PRÉ-CARREGADOS + REGISTROS + CONCLUSÃO)
-// ============================================================================
 async function abrirDetalhesNode(nodeId) {
     APP.nodeAtualId = nodeId;
     const node = APP.nodes.find(x => x.id === nodeId);
     if (!node) return;
 
-    NODE_PODE_EDITAR = APP.user.perfil === 'GESTAO' || node.status === 'EM_ANDAMENTO';
+    const isGestao = APP.user.perfil === 'MASTER' || APP.user.perfil === 'OPERADOR';
+    NODE_PODE_EDITAR = isGestao || node.status === 'EM_ANDAMENTO';
 
-    document.getElementById('det-titulo').textContent = `NODE ${node.node}`;
+    document.getElementById('det-titulo').textContent = `NODE/ID: ${node.node}`;
     document.getElementById('det-subtitulo').textContent =
         `${node.projeto} • ${node.cidade} • Líder: ${node.lider_equipe} • EPO: ${node.epo}`;
 
-    const badge = document.getElementById('det-status-badge');
-    badge.innerHTML = node.status === 'CONCLUIDA'
+    document.getElementById('det-status-badge').innerHTML = node.status === 'CONCLUIDA'
         ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">CONCLUÍDA</span>`
         : `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">EM ANDAMENTO</span>`;
 
-    // Limpa filtros da lista de materiais
     const filtroInput = document.getElementById('mat-filtro-lista');
     const apenasMarcados = document.getElementById('mat-apenas-marcados');
     if (filtroInput) filtroInput.value = '';
     if (apenasMarcados) apenasMarcados.checked = !NODE_PODE_EDITAR;
 
-    // Mostra/oculta controles conforme permissão
     document.getElementById('btn-salvar-materiais').classList.toggle('hidden', !NODE_PODE_EDITAR);
     document.getElementById('box-select-rapido')?.classList.toggle('hidden', !NODE_PODE_EDITAR);
     document.getElementById('form-add-registro').classList.toggle('hidden', !NODE_PODE_EDITAR);
 
-    // Rodapé com botões de conclusão / reabertura
     const footer = document.getElementById('det-footer');
     let botoes = `<span class="text-xs text-slate-500">Aberto em ${formatarDataHora(node.aberto_em)}</span><div class="flex gap-2">`;
     if (node.status === 'EM_ANDAMENTO') {
         botoes += `<button onclick="concluirNode('${node.id}')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow">Concluir e Validar Obra</button>`;
-    } else if (APP.user.perfil === 'GESTAO') {
+    } else if (isGestao) {
         botoes += `<button onclick="reabrirNode('${node.id}')" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-900 text-xs font-bold rounded-lg shadow">Reabrir Atividade</button>`;
     }
     botoes += `<button onclick="fecharModal('modal-detalhes')" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold rounded-lg">Fechar</button></div>`;
@@ -202,10 +179,8 @@ async function abrirDetalhesNode(nodeId) {
     trocarAbaDetalhes('materiais');
     document.getElementById('modal-detalhes').classList.remove('hidden');
 
-    await Promise.all([
-        carregarMateriaisDoNode(nodeId),
-        carregarRegistrosDoNode(nodeId)
-    ]);
+    await carregarEstoqueAtivo();
+    await Promise.all([carregarMateriaisDoNode(nodeId), carregarRegistrosDoNode(nodeId)]);
 }
 
 function trocarAbaDetalhes(aba) {
@@ -213,39 +188,35 @@ function trocarAbaDetalhes(aba) {
     const isMat = aba === 'materiais';
     document.getElementById('det-conteudo-materiais').classList.toggle('hidden', !isMat);
     document.getElementById('det-conteudo-registros').classList.toggle('hidden', isMat);
-
     document.getElementById('det-tab-materiais').className = isMat
         ? 'px-4 py-2 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-700'
         : 'px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800';
-
     document.getElementById('det-tab-registros').className = !isMat
         ? 'px-4 py-2 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-700'
         : 'px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800';
 }
 
 // ============================================================================
-// MATERIAIS PRÉ-CARREGADOS + LISTA SUSPENSA (CHECKBOX + QUANTIDADE EM LOTE)
+// MATERIAIS PRÉ-CARREGADOS + LISTA SUSPENSA + CRUZAMENTO DE ESTOQUE
 // ============================================================================
 async function carregarMateriaisDoNode(nodeId) {
-    const { data, error } = await sb
-        .from('node_materiais')
-        .select('*')
-        .eq('node_id', nodeId);
-
+    const { data, error } = await sb.from('node_materiais').select('*').eq('node_id', nodeId);
     if (error) {
-        showToast('Erro ao carregar materiais do NODE.', 'error');
+        showToast('Erro ao carregar materiais.', 'error');
         return;
     }
 
     const salvosMap = {};
-    (data || []).forEach(item => {
-        salvosMap[item.cod_sap] = item;
-    });
+    (data || []).forEach(item => { salvosMap[item.cod_sap] = item; });
 
     MATERIAIS_STATE = {};
     APP.catalogo.forEach(cat => {
         const salvo = salvosMap[cat.cod_sap];
         MATERIAIS_STATE[cat.cod_sap] = {
+            id_salvo: salvo?.id || null,
+            ja_salvo: Boolean(salvo),
+            planilha_id: salvo?.planilha_id || null,
+            alerta_estoque_zerado: salvo?.alerta_estoque_zerado || false,
             cod_sap: cat.cod_sap,
             material: cat.material,
             marcado: Boolean(salvo),
@@ -269,31 +240,20 @@ function atualizarContadorMarcados() {
 function popularDropdownMateriais() {
     const sel = document.getElementById('mat-select-rapido');
     if (!sel) return;
-
-    const itens = Object.values(MATERIAIS_STATE)
-        .sort((a, b) => a.material.localeCompare(b.material));
-
+    const itens = Object.values(MATERIAIS_STATE).sort((a, b) => a.material.localeCompare(b.material));
     sel.innerHTML = `<option value="">-- Escolha um material (Cód. SAP - Descrição) --</option>` +
-        itens.map(m => {
-            const check = m.marcado ? '✓ ' : '';
-            return `<option value="${m.cod_sap}">${check}${m.cod_sap} - ${m.material}</option>`;
-        }).join('');
+        itens.map(m => `<option value="${m.cod_sap}">${m.marcado ? '✓ ' : ''}${m.cod_sap} - ${m.material}</option>`).join('');
 }
 
 function selecionarMaterialDropdown(codSap) {
     if (!codSap || !MATERIAIS_STATE[codSap]) return;
-
     MATERIAIS_STATE[codSap].marcado = true;
-
     const filtro = document.getElementById('mat-filtro-lista');
     if (filtro) filtro.value = '';
-
     atualizarContadorMarcados();
     popularDropdownMateriais();
     renderizarTabelaMateriais();
-
-    const sel = document.getElementById('mat-select-rapido');
-    if (sel) sel.value = '';
+    document.getElementById('mat-select-rapido').value = '';
 
     setTimeout(() => {
         const row = document.getElementById(`row-mat-${codSap}`);
@@ -306,15 +266,21 @@ function selecionarMaterialDropdown(codSap) {
 }
 
 function onToggleMaterial(codSap, checked) {
-    if (!MATERIAIS_STATE[codSap]) return;
-    MATERIAIS_STATE[codSap].marcado = checked;
+    const item = MATERIAIS_STATE[codSap];
+    if (!item) return;
+
+    // Apenas MASTER pode desmarcar (excluir) um material já salvo anteriormente
+    if (!checked && item.ja_salvo && APP.user.perfil !== 'MASTER') {
+        showToast('Apenas o perfil MASTER pode excluir materiais já salvos.', 'warn');
+        const chk = document.getElementById(`chk-mat-${codSap}`);
+        if (chk) chk.checked = true;
+        return;
+    }
+
+    item.marcado = checked;
     atualizarContadorMarcados();
     popularDropdownMateriais();
-
-    const row = document.getElementById(`row-mat-${codSap}`);
-    if (row) {
-        row.classList.toggle('bg-indigo-50/70', checked);
-    }
+    document.getElementById(`row-mat-${codSap}`)?.classList.toggle('bg-indigo-50/70', checked);
 }
 
 function onChangeCampoMaterial(codSap, campo, valor) {
@@ -325,8 +291,7 @@ function onChangeCampoMaterial(codSap, campo, valor) {
         MATERIAIS_STATE[codSap].marcado = true;
         const chk = document.getElementById(`chk-mat-${codSap}`);
         if (chk) chk.checked = true;
-        const row = document.getElementById(`row-mat-${codSap}`);
-        if (row) row.classList.add('bg-indigo-50/70');
+        document.getElementById(`row-mat-${codSap}`)?.classList.add('bg-indigo-50/70');
         atualizarContadorMarcados();
         popularDropdownMateriais();
     }
@@ -336,26 +301,40 @@ function renderizarTabelaMateriais() {
     const busca = (document.getElementById('mat-filtro-lista')?.value || '').toUpperCase().trim();
     const apenasMarcados = document.getElementById('mat-apenas-marcados')?.checked || false;
     const tbody = document.getElementById('det-tbody-materiais');
+    const isGestao = APP.user.perfil === 'MASTER' || APP.user.perfil === 'OPERADOR';
 
     const lista = Object.values(MATERIAIS_STATE)
         .filter(item => {
             if (apenasMarcados && !item.marcado) return false;
-            if (busca) {
-                const texto = `${item.cod_sap} ${item.material}`.toUpperCase();
-                if (!texto.includes(busca)) return false;
-            }
+            if (busca && !`${item.cod_sap} ${item.material}`.toUpperCase().includes(busca)) return false;
             return true;
         })
         .sort((a, b) => Number(b.marcado) - Number(a.marcado) || a.material.localeCompare(b.material));
 
     if (!lista.length) {
-        tbody.innerHTML = `<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">Nenhum material encontrado com este filtro.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="px-3 py-6 text-center text-slate-400">Nenhum material encontrado.</td></tr>`;
         return;
     }
 
     const dis = NODE_PODE_EDITAR ? '' : 'disabled';
 
-    tbody.innerHTML = lista.map(item => `
+    tbody.innerHTML = lista.map(item => {
+        const est = APP.estoqueAtualMap[item.cod_sap];
+        let infoEstoque = '<span class="text-slate-400">-</span>';
+        if (APP.planilhaAtiva) {
+            if (!est || est.saldo <= 0) {
+                infoEstoque = isGestao
+                    ? `<span class="px-2 py-0.5 rounded bg-orange-100 text-orange-800 font-bold">Zerado (${est ? est.saldo : 0})</span>`
+                    : `<span class="text-slate-400">Sem saldo</span>`;
+            } else {
+                infoEstoque = `<span class="text-emerald-700 font-semibold">Disp: ${est.saldo}</span>`;
+            }
+        }
+        if (item.alerta_estoque_zerado && isGestao) {
+            infoEstoque = `<span class="px-2 py-0.5 rounded bg-red-100 text-red-700 font-bold">⚠ Informado c/ Estoque Zerado</span>`;
+        }
+
+        return `
         <tr id="row-mat-${item.cod_sap}" class="hover:bg-slate-50 ${item.marcado ? 'bg-indigo-50/70' : ''}">
             <td class="px-3 py-2 text-center">
                 <input id="chk-mat-${item.cod_sap}" type="checkbox" ${item.marcado ? 'checked' : ''} ${dis}
@@ -379,8 +358,9 @@ function renderizarTabelaMateriais() {
                     oninput="onChangeCampoMaterial('${item.cod_sap}', 'qtd_descarte', this.value)"
                     class="w-24 px-2 py-1 border border-slate-300 rounded text-xs bg-white disabled:bg-slate-100" />
             </td>
-        </tr>
-    `).join('');
+            <td class="px-3 py-2 whitespace-nowrap">${infoEstoque}</td>
+        </tr>`;
+    }).join('');
 }
 
 async function salvarMateriaisLote() {
@@ -399,26 +379,45 @@ async function salvarMateriaisLote() {
     btn.textContent = 'Salvando...';
 
     try {
-        const { error: delErr } = await sb
-            .from('node_materiais')
-            .delete()
-            .eq('node_id', APP.nodeAtualId);
+        await carregarEstoqueAtivo();
 
-        if (delErr) throw delErr;
+        // Se MASTER desmarcou itens já salvos, remove apenas os desmarcados
+        if (APP.user.perfil === 'MASTER') {
+            const paraRemover = Object.values(MATERIAIS_STATE).filter(m => m.ja_salvo && !m.marcado && m.id_salvo);
+            for (const rem of paraRemover) {
+                await sb.from('node_materiais').delete().eq('id', rem.id_salvo);
+            }
+        }
 
-        const payload = selecionados.map(item => ({
-            node_id: APP.nodeAtualId,
-            cod_sap: item.cod_sap,
-            material: item.material,
-            local_descarga: item.local_descarga.trim() || '618414',
-            qtd_consumo: parseFloat(item.qtd_consumo),
-            qtd_descarte: item.qtd_descarte.trim() === '' ? null : parseFloat(item.qtd_descarte),
-            lancado_por: APP.user.nome
-        }));
+        // Atualiza os já salvos (mantendo planilha_id original) e insere os novos (amarrando à planilha ativa)
+        for (const item of selecionados) {
+            const consumo = parseFloat(item.qtd_consumo);
+            const descarte = item.qtd_descarte.trim() === '' ? null : parseFloat(item.qtd_descarte);
+            const est = APP.estoqueAtualMap[item.cod_sap];
+            const semSaldo = APP.planilhaAtiva ? (!est || est.saldo <= 0) : false;
 
-        if (payload.length > 0) {
-            const { error: insErr } = await sb.from('node_materiais').insert(payload);
-            if (insErr) throw insErr;
+            if (item.ja_salvo && item.id_salvo) {
+                const { error } = await sb.from('node_materiais').update({
+                    local_descarga: item.local_descarga.trim() || '618414',
+                    qtd_consumo: consumo,
+                    qtd_descarte: descarte,
+                    atualizado_em: new Date().toISOString()
+                }).eq('id', item.id_salvo);
+                if (error) throw error;
+            } else {
+                const { error } = await sb.from('node_materiais').insert([{
+                    node_id: APP.nodeAtualId,
+                    cod_sap: item.cod_sap,
+                    material: item.material,
+                    local_descarga: item.local_descarga.trim() || '618414',
+                    qtd_consumo: consumo,
+                    qtd_descarte: descarte,
+                    lancado_por: APP.user.nome,
+                    planilha_id: APP.planilhaAtiva?.id || null,
+                    alerta_estoque_zerado: semSaldo
+                }]);
+                if (error) throw error;
+            }
         }
 
         const node = APP.nodes.find(x => x.id === APP.nodeAtualId);
@@ -426,12 +425,13 @@ async function salvarMateriaisLote() {
             nodeId: APP.nodeAtualId,
             nodeCodigo: node?.node || '',
             acao: 'MATERIAL_ADD',
-            resumo: `Lista de materiais atualizada: ${payload.length} item(ns) salvo(s) no NODE ${node?.node || ''}.`,
-            depois: payload
+            resumo: `Materiais salvos (${selecionados.length} item(ns)) no NODE/ID ${node?.node || ''}.`
         });
 
-        showToast(`${payload.length} material(is) salvo(s) com sucesso!`);
+        await carregarEstoqueAtivo();
         await carregarMateriaisDoNode(APP.nodeAtualId);
+        showToast(`${selecionados.length} material(is) salvo(s) com sucesso!`);
+        if (APP.user.perfil !== 'CAMPO' && APP.modoAtualOperador === 'GESTAO') await carregarPainelGestao();
     } catch (err) {
         console.error(err);
         showToast('Erro ao salvar materiais.', 'error');
@@ -453,25 +453,18 @@ async function carregarRegistrosDoNode(nodeId) {
 
     const container = document.getElementById('det-lista-registros');
     if (error || !data?.length) {
-        container.innerHTML = `<p class="text-center text-xs text-slate-400 py-6">Nenhum registro ou pendência lançada neste NODE.</p>`;
+        container.innerHTML = `<p class="text-center text-xs text-slate-400 py-6">Nenhum registro ou pendência lançada.</p>`;
         return;
     }
 
     container.innerHTML = data.map(r => {
-        const badgeTipo = r.tipo === 'PROBLEMA'
-            ? 'bg-red-100 text-red-700'
-            : r.tipo === 'PENDENCIA'
-                ? 'bg-amber-100 text-amber-800'
-                : 'bg-blue-100 text-blue-700';
+        const badgeTipo = r.tipo === 'PROBLEMA' ? 'bg-red-100 text-red-700'
+            : r.tipo === 'PENDENCIA' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700';
 
         const fotosHtml = (r.fotos_urls || []).length
             ? `<div class="flex flex-wrap gap-2 mt-2">
-                ${r.fotos_urls.map(url => `
-                    <a href="${url}" target="_blank" rel="noopener">
-                        <img src="${url}" class="w-20 h-20 object-cover rounded-lg border border-slate-300 hover:opacity-80" />
-                    </a>`).join('')}
-               </div>`
-            : '';
+                ${r.fotos_urls.map(url => `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" class="w-20 h-20 object-cover rounded-lg border border-slate-300 hover:opacity-80" /></a>`).join('')}
+               </div>` : '';
 
         return `
         <div class="bg-white border border-slate-200 rounded-xl p-3.5">
@@ -499,27 +492,16 @@ async function adicionarRegistroNode(e) {
     try {
         const fotosUrls = [];
         for (const file of files) {
-            const url = await uploadFotoRegistro(file, APP.nodeAtualId);
-            fotosUrls.push(url);
+            fotosUrls.push(await uploadFotoRegistro(file, APP.nodeAtualId));
         }
 
-        const payload = {
-            node_id: APP.nodeAtualId,
-            tipo,
-            descricao,
-            fotos_urls: fotosUrls,
-            criado_por: APP.user.nome
-        };
-
+        const payload = { node_id: APP.nodeAtualId, tipo, descricao, fotos_urls: fotosUrls, criado_por: APP.user.nome };
         const { error } = await sb.from('node_registros').insert([payload]);
         if (error) throw error;
 
         await registrarAuditoria({
-            nodeId: APP.nodeAtualId,
-            nodeCodigo: node?.node || '',
-            acao: 'REGISTRO_ADD',
-            resumo: `Registro (${tipo}) adicionado com ${fotosUrls.length} foto(s): ${descricao.slice(0, 80)}`,
-            depois: payload
+            nodeId: APP.nodeAtualId, nodeCodigo: node?.node || '', acao: 'REGISTRO_ADD',
+            resumo: `Registro (${tipo}) com ${fotosUrls.length} foto(s): ${descricao.slice(0, 80)}`, depois: payload
         });
 
         document.getElementById('reg-descricao').value = '';
@@ -535,38 +517,27 @@ async function adicionarRegistroNode(e) {
     }
 }
 
-// ============================================================================
-// CONCLUIR E VALIDAR OBRA
-// ============================================================================
 async function concluirNode(nodeId) {
     const node = APP.nodes.find(x => x.id === nodeId);
-    if (!confirm(`Confirmar conclusão e validação completa do NODE ${node?.node}?`)) return;
+    if (!confirm(`Confirmar conclusão e validação completa de ${node?.node}?`)) return;
 
     const agora = new Date().toISOString();
-    const { error } = await sb
-        .from('nodes')
-        .update({
-            status: 'CONCLUIDA',
-            concluido_em: agora,
-            validado_por: APP.user.nome,
-            atualizado_em: agora
-        })
-        .eq('id', nodeId);
+    const { error } = await sb.from('nodes').update({
+        status: 'CONCLUIDA', concluido_em: agora, validado_por: APP.user.nome, atualizado_em: agora
+    }).eq('id', nodeId);
 
     if (error) {
-        showToast('Erro ao concluir NODE.', 'error');
+        showToast('Erro ao concluir.', 'error');
         return;
     }
 
     await registrarAuditoria({
-        nodeId,
-        nodeCodigo: node?.node || '',
-        acao: 'CONCLUSAO',
-        resumo: `Obra do NODE ${node?.node} concluída e validada por ${APP.user.nome}.`
+        nodeId, nodeCodigo: node?.node || '', acao: 'CONCLUSAO',
+        resumo: `Obra ${node?.node} concluída e validada por ${APP.user.nome}.`
     });
 
-    showToast(`NODE ${node?.node} concluído e validado!`);
+    showToast(`${node?.node} concluído e validado!`);
     fecharModal('modal-detalhes');
-    if (APP.user.perfil === 'GESTAO') await carregarPainelGestao();
+    if (APP.user.perfil !== 'CAMPO' && APP.modoAtualOperador === 'GESTAO') await carregarPainelGestao();
     else await carregarPainelCampo();
 }
